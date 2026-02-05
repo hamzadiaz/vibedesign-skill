@@ -9,7 +9,7 @@ PROMPT=""
 LEVEL="moderate"
 OUTPUT=""
 API_KEY="${GEMINI_API_KEY:-}"
-VIBEDESIGN_API="https://vibedesign.vip/api/generate"
+VIBEDESIGN_API="https://www.vibedesign.vip/api/generate"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -77,9 +77,18 @@ RESPONSE=$(curl -s -X POST "$VIBEDESIGN_API" \
 EOF
 )")
 
-# Check for errors
-ERROR=$(echo "$RESPONSE" | grep -o '"error"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"error"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
-USER_MSG=$(echo "$RESPONSE" | grep -o '"userMessage"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"userMessage"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
+# Check for errors using jq if available, otherwise grep
+if command -v jq &> /dev/null; then
+  ERROR=$(echo "$RESPONSE" | jq -r '.error // empty' 2>/dev/null)
+  USER_MSG=$(echo "$RESPONSE" | jq -r '.userMessage // empty' 2>/dev/null)
+  CODE=$(echo "$RESPONSE" | jq -r '.code // empty' 2>/dev/null)
+else
+  # Fallback to grep/sed
+  ERROR=$(echo "$RESPONSE" | grep -o '"error"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"error"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
+  USER_MSG=$(echo "$RESPONSE" | grep -o '"userMessage"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"userMessage"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
+  # For code, we need special handling due to newlines
+  CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('code',''))" 2>/dev/null || echo "")
+fi
 
 if [[ -n "$ERROR" ]]; then
   echo "❌ Error: $ERROR"
@@ -88,12 +97,6 @@ if [[ -n "$ERROR" ]]; then
   fi
   exit 1
 fi
-
-# Extract code from JSON response
-CODE=$(echo "$RESPONSE" | sed -n 's/.*"code"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' | head -1)
-
-# Unescape JSON string
-CODE=$(echo -e "$CODE" | sed 's/\\n/\n/g' | sed 's/\\"/"/g' | sed 's/\\\\/\\/g')
 
 if [[ -z "$CODE" ]] || [[ "$CODE" == "null" ]]; then
   echo "❌ Error: Empty response from API"
