@@ -1,0 +1,112 @@
+#!/bin/bash
+# VibeDesign Component Generator
+# Generates React components via the VibeDesign API
+# Usage: ./generate.sh "prompt" [--level subtle|moderate|extreme|3d] [--output file.tsx]
+
+set -e
+
+PROMPT=""
+LEVEL="moderate"
+OUTPUT=""
+API_KEY="${GEMINI_API_KEY:-}"
+VIBEDESIGN_API="https://vibedesign.vip/api/generate"
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --level)
+      LEVEL="$2"
+      shift 2
+      ;;
+    --output)
+      OUTPUT="$2"
+      shift 2
+      ;;
+    --api-key)
+      API_KEY="$2"
+      shift 2
+      ;;
+    *)
+      if [[ -z "$PROMPT" ]]; then
+        PROMPT="$1"
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$PROMPT" ]]; then
+  echo "🎨 VibeDesign Component Generator"
+  echo ""
+  echo "Usage: $0 \"prompt\" [options]"
+  echo ""
+  echo "Options:"
+  echo "  --level <level>    Animation level: subtle, moderate, extreme, 3d (default: moderate)"
+  echo "  --output <file>    Save to file instead of stdout"
+  echo "  --api-key <key>    Gemini API key (or set GEMINI_API_KEY env var)"
+  echo ""
+  echo "Examples:"
+  echo "  $0 \"Create a glassmorphic card with hover effects\""
+  echo "  $0 \"Create a neon button\" --level extreme"
+  echo "  $0 \"Create a hero section\" --output Hero.tsx"
+  exit 1
+fi
+
+if [[ -z "$API_KEY" ]]; then
+  echo "❌ Error: Gemini API key required."
+  echo "   Set GEMINI_API_KEY environment variable or use --api-key flag."
+  echo "   Get a free key at: https://aistudio.google.com/apikey"
+  exit 1
+fi
+
+echo "🎨 VibeDesign Generator"
+echo "   Prompt: $PROMPT"
+echo "   Level: $LEVEL"
+echo ""
+echo "⏳ Generating component..."
+
+# Call the VibeDesign API
+RESPONSE=$(curl -s -X POST "$VIBEDESIGN_API" \
+  -H "Content-Type: application/json" \
+  -d "$(cat <<EOF
+{
+  "apiKey": "$API_KEY",
+  "prompt": "$PROMPT",
+  "animationLevel": "$LEVEL"
+}
+EOF
+)")
+
+# Check for errors
+ERROR=$(echo "$RESPONSE" | grep -o '"error"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"error"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
+USER_MSG=$(echo "$RESPONSE" | grep -o '"userMessage"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/"userMessage"[[:space:]]*:[[:space:]]*"//' | sed 's/"$//' || true)
+
+if [[ -n "$ERROR" ]]; then
+  echo "❌ Error: $ERROR"
+  if [[ -n "$USER_MSG" ]]; then
+    echo "   $USER_MSG"
+  fi
+  exit 1
+fi
+
+# Extract code from JSON response
+CODE=$(echo "$RESPONSE" | sed -n 's/.*"code"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' | head -1)
+
+# Unescape JSON string
+CODE=$(echo -e "$CODE" | sed 's/\\n/\n/g' | sed 's/\\"/"/g' | sed 's/\\\\/\\/g')
+
+if [[ -z "$CODE" ]] || [[ "$CODE" == "null" ]]; then
+  echo "❌ Error: Empty response from API"
+  exit 1
+fi
+
+echo "✅ Component generated!"
+
+if [[ -n "$OUTPUT" ]]; then
+  echo "$CODE" > "$OUTPUT"
+  echo "📁 Saved to: $OUTPUT"
+else
+  echo ""
+  echo "--- Generated Component ---"
+  echo "$CODE"
+fi
